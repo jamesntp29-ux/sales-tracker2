@@ -55,6 +55,9 @@ details[open]>summary::after,[aria-expanded="true"]::after{transform:translateY(
 
 
 .hb::after{display:none}
+.kb{display:flex;gap:2px;padding:3px;border-radius:999px;background:rgba(255,255,255,.2)}
+.kb button{min-height:40px;min-width:56px;border:0;border-radius:999px;background:transparent;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.kb button.on{background:#fff;color:#1F6B3A}
 .hb{padding-right:16px}
 button.tg{text-align:left;font:inherit;color:inherit;cursor:pointer;min-height:44px}
 .hb{background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:10px;min-height:44px;padding:0 14px;font:inherit;margin-top:8px;cursor:pointer}
@@ -69,19 +72,19 @@ const fmt=n=>(+n||0).toLocaleString('th-TH',{maximumFractionDigits:0});
 const fmt2=n=>(+n||0).toLocaleString('th-TH',{maximumFractionDigits:2});
 const MO=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
 const lab=k=>k?(MO[k%100-1]||'')+' '+Math.floor(k/100):'ไม่ทราบเดือน';
-let D=null,P={},sort='net',q='',pg=0,mo=0,more=false;
+let D=null,P={},sort='net',q='',pg=0,mo=0,more=false,RAW=null,kind='SO';
 function rd(k){try{const x=localStorage.getItem(k);return x?JSON.parse(x):null}catch(e){return null}}
 function wr(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 function rm(k){try{localStorage.removeItem(k)}catch(e){}}
-function ym(so){const m=/^SR-(\d{2})(\d{2})/.exec(so);return m?(2500+ +m[1])*100+ +m[2]:0}
+function ym(so){const m=/-(\d{2})(\d{2})\d+$/.exec(so);return m?(2500+ +m[1])*100+ +m[2]:0}
 function fin(s){s.ord=Object.values(s.orders).sort((a,b)=>b.ym-a.ym||(a.so<b.so?1:-1));delete s.orders;s.net=0;s.gross=0;s.disc=0;s.ad=0;s.sr=0;s.ord.forEach(o=>o.lines.forEach(l=>{s.net+=l.n;s.gross+=l.g;s.disc+=l.d;s.ad+=l.ad||0;s.sr+=l.sr||0}));s.last=s.ord.length?s.ord[0].ym:0;return s}
 function parse(rows){
   const shops=[];let cur=null,total=null;
   for(const r of rows){
     if(r[0]==='ร้านค้า'){cur={name:String(r[1]||'').trim().replace(/\s+/g,' '),orders:{}};shops.push(cur)}
-    else if(r[0]==='รวมยอดพนักงาน'){total=r.filter(x=>typeof x==='number').pop()}
-    else if(cur&&typeof r[3]==='string'&&r[3].startsWith('SR-')){
-      const o=cur.orders[r[3]]||(cur.orders[r[3]]={so:r[3],ym:ym(r[3]),lines:[]});
+    else if(r.includes('รวมยอดพนักงาน')){total=r.filter(x=>typeof x==='number').pop()}
+    else if(cur&&typeof r[3]==='string'&&/^[A-Z]{1,4}(-[A-Z]{1,4})*-\d{6,}$/.test(r[3])){
+      const o=cur.orders[r[3]]||(cur.orders[r[3]]={so:r[3],t:/^IV-/.test(r[3])?'IV':'SO',ym:ym(r[3]),lines:[]});
       o.lines.push({p:String(r[0]).trim(),k:String(r[7]||'').trim().replace(/\s+/g,' '),q:+r[9]||0,f:+r[10]||0,u:r[11]||'',gr:String(r[18]||'').trim(),lp:+r[12]||0,ad:+r[15]||0,sr:+r[16]||0,np:+r[13]||0,g:+r[14]||0,d:+r[17]||0,n:+r[20]||0});
     }
   }
@@ -98,11 +101,11 @@ function merge(a,b){
 const err=m=>{if(D){view();$('main').insertAdjacentHTML('afterbegin','<p class="wn">'+m+'</p>')}else empty(m)};
 async function load(fs,add){
   try{
-    let base=add&&D?D:null,files=add&&D&&D.files?D.files.slice():[],warn=!!(add&&D&&D.warn);
+    let base=add&&RAW?RAW:null,files=add&&RAW&&RAW.files?RAW.files.slice():[],warn=!!(add&&RAW&&RAW.warn);
     for(const f of fs){const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
     const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:null});
     const d=parse(rows);if(!d.shops.length)throw 0;base=base?merge(base,d):d;warn=warn||d.warn;files.push({n:f.name,c:d.shops.length});}
-    base.files=files;base.warn=warn;base.at=Date.now();D=base;pg=0;wr('sot:data',D);location.hash='';view();
+    base.files=files;base.warn=warn;base.at=Date.now();RAW=base;apply(true);pg=0;mo=0;wr('sot:data',RAW);location.hash='';view();
   }catch(e){err('อ่านไฟล์ไม่ได้ ตรวจสอบว่าเป็นไฟล์ “รายงานสรุปยอดขาย แยกตามลูกค้า” ที่ส่งออกจากโปรแกรมบัญชี')}
 }
 const upl=(t,id)=>`<label class="bt o">${t}<input type="file" id="${id}" accept=".xls,.xlsx" multiple hidden></label>`;
@@ -115,11 +118,11 @@ function items(){
   if(k)a=a.filter(x=>{if(x.s.name.toLowerCase().includes(k))return true;for(const o of x.s.ord)for(const l of o.lines)if(l.p.toLowerCase().includes(k)){x.hit=l.p;return true}return false});
   a.sort(sort==='name'?(x,y)=>x.s.name.localeCompare(y.s.name,'th'):sort==='new'?(x,y)=>y.s.last-x.s.last||y.s.net-x.s.net:(x,y)=>y.s.net-x.s.net);
   const N=15,tp=Math.max(1,Math.ceil(a.length/N));if(pg>=tp)pg=tp-1;const pager=tp>1?`<div class="r"><button class="bt o" data-a="pg" data-v="-1"${pg===0?' disabled':''}>‹ ก่อนหน้า</button><span class="mu">หน้า ${pg+1} / ${tp}</span><button class="bt o" data-a="pg" data-v="1"${pg>=tp-1?' disabled':''}>ถัดไป ›</button></div>`:'';
-  $('#items').innerHTML=a.length?a.slice(pg*N,pg*N+N).map(x=>`<a class="cd" href="#store-${x.i}"><div class="r"><b>${esc(x.s.name)}</b><b class="ac">฿ ${fmt(x.s.net)}</b></div><div class="mu">${x.s.ord.length} ใบ SO · ล่าสุด ${lab(x.s.last)}${P[x.s.name]?' · มีพิกัดแล้ว':''}</div>${x.hit?`<div class="mu">มีสินค้า: ${esc(x.hit)}</div>`:''}</a>`).join('')+pager:'<p class="mu">ไม่พบร้านหรือสินค้าที่ค้นหา</p>';
+  $('#items').innerHTML=a.length?a.slice(pg*N,pg*N+N).map(x=>`<a class="cd" href="#store-${x.i}"><div class="r"><b>${esc(x.s.name)}</b><b class="ac">฿ ${fmt(x.s.net)}</b></div><div class="mu">${x.s.ord.length} ใบ ${kind} · ล่าสุด ${lab(x.s.last)}${P[x.s.name]?' · มีพิกัดแล้ว':''}</div>${x.hit?`<div class="mu">มีสินค้า: ${esc(x.hit)}</div>`:''}</a>`).join('')+pager:`<p class="mu">${D.shops.length?'ไม่พบร้านหรือสินค้าที่ค้นหา':'ไม่มีข้อมูล '+kind+' ในไฟล์ที่โหลด ลองสลับประเภทที่มุมขวาบน'}</p>`;
 }
 function list(){
   const s=D.shops,n=s.reduce((a,x)=>a+x.ord.length,0);
-  $('#app').innerHTML=`<header><h1>ลูกค้าของฉัน</h1><p>${s.length} ร้าน · ${n} ใบ SO</p><button class="hb" data-a="grp" aria-expanded="false">ยอดสุทธิ ฿ ${fmt(D.net)}</button><p class="sm">ส่วนลด AD ฿ ${fmt2(D.ad)} · SR ฿ ${fmt2(D.sr)}</p><p class="sm">${(D.files||[]).length||1} ไฟล์ · อัปโหลดล่าสุด ${new Date(D.at).toLocaleDateString('th-TH',{dateStyle:'medium'})}</p>${D.warn?'<p class="sm">ยอดรวมจากรายการไม่ตรงกับท้ายรายงาน ควรตรวจสอบไฟล์อีกครั้ง</p>':''}</header><main>${tabs('c')}${gbox(D.shops.flatMap(x=>x.ord.flatMap(o=>o.lines)),D.net)}<input id="q" type="search" aria-label="ค้นหาร้านหรือสินค้า" placeholder="ค้นหาชื่อร้าน หรือชื่อสินค้า" value="${esc(q)}"><div class="ch">${[['net','ยอดสูงสุด'],['new','ล่าสุด'],['name','ชื่อ ก-ฮ']].map(([v,t])=>`<button data-a="sort" data-v="${v}" class="${sort===v?'on':''}">${t}</button>`).join('')}</div><div id="items" style="display:flex;flex-direction:column;gap:10px"></div><p class="mu" style="margin:8px 0 0">ไฟล์ที่โหลดไว้: ${(D.files||[]).map(f=>esc(f.n)).join(', ')||'-'}</p><div class="ft">${upl('เพิ่มไฟล์','fa')}${upl('แทนที่ทั้งหมด','fr')}<button data-a="clr">ลบข้อมูลในเครื่อง</button></div></main>`;
+  $('#app').innerHTML=`<header><div class="r"><h1>ลูกค้าของฉัน</h1>${kb()}</div><p>${s.length} ร้าน · ${n} ใบ ${kind}</p><button class="hb" data-a="grp" aria-expanded="false">ยอดสุทธิ ฿ ${fmt(D.net)}</button><p class="sm">ส่วนลด AD ฿ ${fmt2(D.ad)} · SR ฿ ${fmt2(D.sr)}</p><p class="sm">${(D.files||[]).length||1} ไฟล์ · อัปโหลดล่าสุด ${new Date(D.at).toLocaleDateString('th-TH',{dateStyle:'medium'})}</p>${D.warn?'<p class="sm">ยอดรวมจากรายการไม่ตรงกับท้ายรายงาน ควรตรวจสอบไฟล์อีกครั้ง</p>':''}</header><main>${tabs('c')}${gbox(D.shops.flatMap(x=>x.ord.flatMap(o=>o.lines)),D.net)}<input id="q" type="search" aria-label="ค้นหาร้านหรือสินค้า" placeholder="ค้นหาชื่อร้าน หรือชื่อสินค้า" value="${esc(q)}"><div class="ch">${[['net','ยอดสูงสุด'],['new','ล่าสุด'],['name','ชื่อ ก-ฮ']].map(([v,t])=>`<button data-a="sort" data-v="${v}" class="${sort===v?'on':''}">${t}</button>`).join('')}</div><div id="items" style="display:flex;flex-direction:column;gap:10px"></div><p class="mu" style="margin:8px 0 0">ไฟล์ที่โหลดไว้: ${(D.files||[]).map(f=>esc(f.n)).join(', ')||'-'}</p><div class="ft">${upl('เพิ่มไฟล์','fa')}${upl('แทนที่ทั้งหมด','fr')}<button data-a="clr">ลบข้อมูลในเครื่อง</button></div></main>`;
   items();
 }
 function gbox(ls,tot){
@@ -131,8 +134,23 @@ function store(i){
   const s=D.shops[i],p=P[s.name],g={};
   s.ord.forEach(o=>(g[o.ym]=g[o.ym]||[]).push(o));
   const body=Object.keys(g).map(Number).sort((a,b)=>b-a).map(k=>`<h2>${lab(k)}</h2>`+g[k].map(o=>{const t=o.lines.reduce((a,l)=>a+l.n,0);return `<details class="cd"><summary><span>${esc(o.so)}</span><b>฿ ${fmt(t)}</b></summary>${o.lines.map(l=>`<div class="ln"><div><b>${esc(l.p)}</b><div class="mu">${esc(l.k)} · ${l.q} ${esc(l.u)}${l.f?` (แถม ${l.f})`:''} · ฿ ${fmt2(l.lp||l.np)}/ชิ้น</div></div><b>฿ ${fmt(l.n)}</b></div>`).join('')}</details>`}).join('')).join('');
-  $('#app').innerHTML=`<header><a href="#home">‹ ลูกค้าของฉัน</a><h1>${esc(s.name)}</h1></header><main><div class="st"><button class="cd tg" data-a="grp" aria-expanded="false"><span class="mu">ยอดสุทธิ</span><b class="ac">฿ ${fmt(s.net)}</b><span class="mu" style="font-size:12px">แตะดูแยกกลุ่ม</span></button><div class="cd"><span class="mu">ส่วนลดรวม</span><b>฿ ${fmt(s.disc)}</b></div><div class="cd"><span class="mu">ใบ SO</span><b>${s.ord.length}</b></div></div><div class="st"><div class="cd"><span class="mu">AD</span><b>฿ ${fmt2(s.ad)}</b></div><div class="cd"><span class="mu">SR</span><b>฿ ${fmt2(s.sr)}</b></div></div>${gbox(s.ord.flatMap(o=>o.lines),s.net)}<div class="cd"><b>ที่ตั้งร้าน</b>${p?`<p class="mu" style="margin:4px 0 0">พิกัด ${p.lat}, ${p.lng}</p>`:'<p class="mu" style="margin:4px 0 0">ยังไม่มีพิกัดของร้านนี้ บันทึกตอนอยู่หน้าร้าน หรือใส่พิกัดเอง</p>'}<div class="ac2">${p?`<a class="bt" href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">นำทาง</a>`:''}<button class="bt o" data-a="pin">${p?'อัปเดตพิกัดที่นี่':'บันทึกพิกัดที่นี่'}</button></div><details style="margin-top:6px"><summary class="mu" style="padding:0">ใส่พิกัดเอง (ไม่ต้องไปที่ร้าน)</summary><div class="ac2"><input id="ll" aria-label="พิกัดร้าน" placeholder="เช่น 13.7563, 100.5018" style="flex:1;min-width:0;min-height:46px;border:1px solid var(--ln);border-radius:10px;padding:0 12px;font:inherit;background:var(--cd);color:var(--ink)"><button class="bt" data-a="man">บันทึก</button></div><p class="mu" style="margin:6px 0 0">ใน Google Maps แตะค้างที่ตำแหน่งร้าน แล้วคัดลอกตัวเลขพิกัดมาวาง หรือวางลิงก์แบบเต็มที่มีตัวเลขพิกัดอยู่หลังเครื่องหมาย @</p></details><p id="pm" class="wn"></p></div>${body}</main>`;
+  $('#app').innerHTML=`<header><a href="#home">‹ ลูกค้าของฉัน</a><h1>${esc(s.name)}</h1></header><main><div class="st"><button class="cd tg" data-a="grp" aria-expanded="false"><span class="mu">ยอดสุทธิ</span><b class="ac">฿ ${fmt(s.net)}</b><span class="mu" style="font-size:12px">แตะดูแยกกลุ่ม</span></button><div class="cd"><span class="mu">ส่วนลดรวม</span><b>฿ ${fmt(s.disc)}</b></div><div class="cd"><span class="mu">ใบ ${kind}</span><b>${s.ord.length}</b></div></div><div class="st"><div class="cd"><span class="mu">AD</span><b>฿ ${fmt2(s.ad)}</b></div><div class="cd"><span class="mu">SR</span><b>฿ ${fmt2(s.sr)}</b></div></div>${gbox(s.ord.flatMap(o=>o.lines),s.net)}<div class="cd"><b>ที่ตั้งร้าน</b>${p?`<p class="mu" style="margin:4px 0 0">พิกัด ${p.lat}, ${p.lng}</p>`:'<p class="mu" style="margin:4px 0 0">ยังไม่มีพิกัดของร้านนี้ บันทึกตอนอยู่หน้าร้าน หรือใส่พิกัดเอง</p>'}<div class="ac2">${p?`<a class="bt" href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">นำทาง</a>`:''}<button class="bt o" data-a="pin">${p?'อัปเดตพิกัดที่นี่':'บันทึกพิกัดที่นี่'}</button></div><details style="margin-top:6px"><summary class="mu" style="padding:0">ใส่พิกัดเอง (ไม่ต้องไปที่ร้าน)</summary><div class="ac2"><input id="ll" aria-label="พิกัดร้าน" placeholder="เช่น 13.7563, 100.5018" style="flex:1;min-width:0;min-height:46px;border:1px solid var(--ln);border-radius:10px;padding:0 12px;font:inherit;background:var(--cd);color:var(--ink)"><button class="bt" data-a="man">บันทึก</button></div><p class="mu" style="margin:6px 0 0">ใน Google Maps แตะค้างที่ตำแหน่งร้าน แล้วคัดลอกตัวเลขพิกัดมาวาง หรือวางลิงก์แบบเต็มที่มีตัวเลขพิกัดอยู่หลังเครื่องหมาย @</p></details><p id="pm" class="wn"></p></div>${body}</main>`;
 }
+function splitKind(d){
+  const o={};
+  ['SO','IV'].forEach(k=>{
+    const sh=[];
+    d.shops.forEach(s=>{const od={};s.ord.forEach(x=>{if((x.t||'SO')===k)od[x.so]=x});if(Object.keys(od).length)sh.push(fin({name:s.name,orders:od}))});
+    o[k]={shops:sh,net:sh.reduce((a,s)=>a+s.net,0),ad:sh.reduce((a,s)=>a+s.ad,0),sr:sh.reduce((a,s)=>a+s.sr,0)};
+  });
+  return o;
+}
+function apply(auto){
+  const S=splitKind(RAW);
+  if(auto&&!S[kind].shops.length)kind=kind==='SO'?'IV':'SO';
+  D=Object.assign({},S[kind],{files:RAW.files,warn:RAW.warn,at:RAW.at});
+}
+const kb=()=>`<div class="kb" role="group" aria-label="ประเภทเอกสาร">${['SO','IV'].map(k=>`<button data-a="kind" data-v="${k}" class="${kind===k?'on':''}" aria-pressed="${kind===k}">${k}</button>`).join('')}</div>`;
 const tabs=a=>`<nav class="ch tb"><a class="tab${a==='c'?' on':''}" href="#home">ลูกค้า</a><a class="tab${a==='m'?' on':''}" href="#month">สรุปรายเดือน</a></nav>`;
 function month(){
   const ks=[...new Set(D.shops.flatMap(s=>s.ord.map(o=>o.ym)))].sort((a,b)=>b-a);
@@ -143,7 +161,7 @@ function month(){
   const ps=Object.entries(pr).sort((a,b)=>b[1].n-a[1].n).slice(0,L);
   sh.sort((a,b)=>b.n-a.n);
   const row=(i,t,d,v)=>`<div class="rk"><span class="mu rn">${i+1}</span><div style="flex:1;min-width:0"><b>${t}</b><div class="mu">${d}</div></div><b class="ac">฿ ${fmt(v)}</b></div>`;
-  $('#app').innerHTML=`<header><h1>สรุปรายเดือน</h1><p>${lab(mo)} · ยอดสุทธิ ฿ ${fmt(tot)} · ${sh.length} ร้าน · ${so} ใบ SO</p></header><main>${tabs('m')}<div class="ch ms">${ks.map(k=>`<button data-a="mo" data-v="${k}" class="${k===mo?'on':''}">${lab(k)}</button>`).join('')}</div><div class="cd"><b>สินค้าขายดี</b>${ps.map(([n,p],i)=>row(i,esc(n),`${fmt(p.q)} ${esc(p.u)}`,p.n)).join('')}</div><div class="cd"><b>ร้านที่ซื้อมากที่สุด</b>${sh.slice(0,L).map((x,i)=>`<a href="#store-${x.i}" style="color:inherit;text-decoration:none;display:block">${row(i,esc(D.shops[x.i].name),`${x.c} ใบ SO`,x.n)}</a>`).join('')}</div><button class="bt o" data-a="more">${more?'แสดงแค่ 5 อันดับ':'ดูเพิ่มเป็น 10 อันดับ'}</button></main>`;
+  $('#app').innerHTML=`<header><div class="r"><h1>สรุปรายเดือน</h1>${kb()}</div><p>${lab(mo)} · ยอดสุทธิ ฿ ${fmt(tot)} · ${sh.length} ร้าน · ${so} ใบ ${kind}</p></header><main>${tabs('m')}<div class="ch ms">${ks.map(k=>`<button data-a="mo" data-v="${k}" class="${k===mo?'on':''}">${lab(k)}</button>`).join('')}</div><div class="cd"><b>สินค้าขายดี</b>${ps.map(([n,p],i)=>row(i,esc(n),`${fmt(p.q)} ${esc(p.u)}`,p.n)).join('')}</div><div class="cd"><b>ร้านที่ซื้อมากที่สุด</b>${sh.slice(0,L).map((x,i)=>`<a href="#store-${x.i}" style="color:inherit;text-decoration:none;display:block">${row(i,esc(D.shops[x.i].name),`${x.c} ใบ ${kind}`,x.n)}</a>`).join('')}</div><button class="bt o" data-a="more">${more?'แสดงแค่ 5 อันดับ':'ดูเพิ่มเป็น 10 อันดับ'}</button></main>`;
 }
 function view(){
   if(!D)return empty();
@@ -156,6 +174,7 @@ document.addEventListener('click',e=>{
   if(a==='sort'){sort=t.dataset.v;pg=0;view()}
   else if(a==='pg'){pg+=+t.dataset.v;items();$('#items').scrollIntoView()}
   else if(a==='mo'){mo=+t.dataset.v;month()}
+  else if(a==='kind'){kind=t.dataset.v;pg=0;mo=0;apply();view()}
   else if(a==='more'){more=!more;month()}
   else if(a==='man'){
     const s=D.shops[+/\d+/.exec(location.hash)],v=($('#ll').value||'').trim();
@@ -166,7 +185,7 @@ document.addEventListener('click',e=>{
   }
   else if(a==='grp'){const b=$('.gb');b.hidden=!b.hidden;t.setAttribute('aria-expanded',String(!b.hidden))}
   else if(a==='clr'){t.textContent='แตะอีกครั้งเพื่อลบข้อมูลทั้งหมด (รวมพิกัด)';t.dataset.a='clr2'}
-  else if(a==='clr2'){rm('sot:data');rm('sot:pins');D=null;P={};q='';view()}
+  else if(a==='clr2'){rm('sot:data');rm('sot:pins');D=null;RAW=null;P={};q='';view()}
   else if(a==='pin'){
     const s=D.shops[+/\d+/.exec(location.hash)];
     if(!navigator.geolocation){$('#pm').textContent='อุปกรณ์นี้ไม่รองรับการอ่านตำแหน่ง';return}
@@ -177,7 +196,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;pg=0;items()}});
 document.addEventListener('change',e=>{const t=e.target;if((t.id==='fa'||t.id==='fr')&&t.files.length)load(Array.from(t.files),t.id==='fa')});
 addEventListener('hashchange',()=>{view();scrollTo(0,0)});
-D=rd('sot:data');P=rd('sot:pins')||{};view();
+RAW=rd('sot:data');if(RAW)apply(true);P=rd('sot:pins')||{};view();
 </script>
 </body>
 </html>
